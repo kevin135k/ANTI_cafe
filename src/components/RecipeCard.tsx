@@ -9,14 +9,12 @@ interface RecipeCardProps {
 }
 
 export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe, onSelect, onDelete }) => {
-  // Format total seconds into mm:ss
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Get total duration of all steps for proportional bar
   const totalDuration =
     recipe.steps.reduce((acc, step) => acc + step.duration, 0) ||
     recipe.totalTimeSeconds;
@@ -28,22 +26,22 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe, onSelect, onDele
     : recipe.ratio;
 
   return (
-    <div className="bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-[var(--accent-coffee)]/50 rounded-3xl p-5 transition-all duration-150 shadow-md text-left">
-      {/* Top badges */}
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-1.5">
-          <span className="px-2.5 py-0.5 text-xs font-medium rounded-full bg-[var(--bg-card-sub)] text-[var(--accent-coffee)] border border-[var(--border-color)]">
+    <article className="bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-[var(--accent-coffee)]/60 rounded-3xl p-5 transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-lg shadow-md text-left flex flex-col h-full">
+      {/* Top badges & author */}
+      <div className="flex items-center justify-between gap-2 mb-2.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="px-2.5 py-0.5 text-xs font-medium rounded-full bg-[var(--bg-card-sub)] text-[var(--accent-coffee)] border border-[var(--border-color)] shrink-0">
             {recipe.category}
           </span>
           {recipe.isCustom && (
-            <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-[var(--accent-coffee)]/20 text-[var(--accent-coffee)] border border-[var(--accent-coffee)]/40">
+            <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-[var(--accent-coffee)]/18 text-[var(--accent-coffee)] border border-[var(--accent-coffee)]/35 shrink-0">
               自訂
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-[var(--text-muted)] truncate max-w-[150px]">
+        <div className="flex items-center gap-1 shrink-0">
+          <span className="text-xs text-[var(--text-muted)] truncate max-w-[140px]">
             {recipe.referenceAuthor}
           </span>
           {recipe.isCustom && onDelete && (
@@ -51,62 +49,64 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe, onSelect, onDele
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                if (window.confirm(`確定要刪除自訂配方「${recipe.name}」嗎？`)) {
-                  onDelete(recipe.id);
-                }
+                onDelete(recipe.id);
               }}
               title="刪除此配方"
-              className="text-[var(--text-muted)] hover:text-red-500 transition-colors p-1 cursor-pointer"
+              aria-label={`刪除 ${recipe.name}`}
+              className="w-11 h-11 -mr-2.5 -my-2 rounded-full text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 transition-colors flex items-center justify-center cursor-pointer"
             >
-              <Trash2 size={13} />
+              <Trash2 size={15} />
             </button>
           )}
         </div>
       </div>
 
       {/* Title */}
-      <h3 className="text-2xl font-serif font-bold text-[var(--text-main)] mb-2 tracking-wide">
+      <h3 className="text-xl sm:text-2xl font-serif font-bold text-[var(--text-main)] mb-2 tracking-wide leading-snug">
         {recipe.name}
       </h3>
 
       {/* Meta Specs Bar */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-muted)] mb-3">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-muted)] mb-3 tabular-nums">
         <span className="font-semibold text-[var(--text-main)]">{recipe.defaultCoffee}g</span>
-        <span>•</span>
+        <span aria-hidden="true">•</span>
         <span className="font-semibold text-[var(--text-main)]">
           {hasIce ? `熱水 ${recipe.defaultWater}g` : `${recipe.defaultWater}g`}
         </span>
         {hasIce && (
           <>
-            <span>•</span>
-            <span className="text-cyan-600 dark:text-cyan-400 font-medium">
+            <span aria-hidden="true">•</span>
+            <span className="text-[var(--accent-ice)] font-medium">
               冰塊 {recipe.defaultIce}g
             </span>
-            <span>•</span>
+            <span aria-hidden="true">•</span>
             <span className="font-semibold text-[var(--text-main)]">
               總液量 {totalLiquid}g
             </span>
           </>
         )}
-        <span>•</span>
+        <span aria-hidden="true">•</span>
         <span>{recipe.temperature}°C</span>
-        <span>•</span>
+        <span aria-hidden="true">•</span>
         <span>{formatTime(recipe.totalTimeSeconds)}</span>
-        <span>•</span>
-        <span className="text-[var(--accent-coffee)] font-medium">{ratioText}</span>
+        <span aria-hidden="true">•</span>
+        <span className="text-[var(--accent-coffee)] font-semibold">{ratioText}</span>
       </div>
 
       {/* Proportional Timeline Bar */}
-      <div className="flex items-center gap-1 w-full h-2 mb-3.5 bg-[var(--bg-card-sub)] rounded-full p-0.5 overflow-hidden">
+      <div
+        className="flex items-center gap-1 w-full h-2 mb-3.5 bg-[var(--bg-card-sub)] rounded-full p-0.5 overflow-hidden border border-[var(--border-color)]/60"
+        aria-label={`共 ${recipe.steps.length} 個沖煮步驟`}
+      >
         {recipe.steps.map((step, idx) => {
           const widthPercent = Math.max(5, (step.duration / totalDuration) * 100);
           const isPour = step.type === 'pour';
           return (
             <div
-              key={idx}
+              key={step.id ?? idx}
               title={`${step.title} (${step.duration}s)`}
               style={{ width: `${widthPercent}%` }}
-              className={`h-full rounded-sm transition-all ${
+              className={`h-full rounded-full ${
                 isPour
                   ? 'bg-[var(--accent-coffee)]'
                   : 'bg-[var(--border-color)]'
@@ -116,40 +116,41 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe, onSelect, onDele
         })}
       </div>
 
-      {/* Recipe summary */}
-      <p className="text-sm text-[var(--text-muted)] leading-relaxed mb-3.5">
+      {/* Concise Recipe Summary */}
+      <p className="text-sm text-[var(--text-muted)] leading-relaxed mb-3.5 line-clamp-2">
         {recipe.summary}
       </p>
 
-      {/* Flavor & Grind Advice */}
-      <div className="space-y-1.5 mb-4 text-xs">
+      {/* Flavor & Grind Advice (Compact 2-column or stacked) */}
+      <div className="space-y-2 mb-4 text-xs bg-[var(--bg-card-sub)]/70 border border-[var(--border-color)]/70 rounded-2xl p-3">
         <div>
-          <span className="text-[var(--accent-coffee)] font-semibold block mb-0.5">
+          <span className="text-[var(--accent-coffee)] font-semibold mr-1.5">
             研磨與風味
           </span>
-          <p className="text-[var(--text-muted)] leading-relaxed">
+          <span className="text-[var(--text-muted)] leading-relaxed line-clamp-2">
             {recipe.grindAndFlavor}
-          </p>
+          </span>
         </div>
         <div>
-          <span className="text-[var(--accent-coffee)] font-semibold block mb-0.5">
+          <span className="text-[var(--accent-coffee)] font-semibold mr-1.5">
             豆子搭配
           </span>
-          <p className="text-[var(--text-muted)] leading-relaxed">
+          <span className="text-[var(--text-muted)] leading-relaxed line-clamp-2">
             {recipe.beanPairing}
-          </p>
+          </span>
         </div>
       </div>
 
-      {/* Action Button: Consistent Liquid Glass Style with Floating Elevation */}
+      {/* Action Button */}
       <button
+        type="button"
         onClick={() => onSelect(recipe)}
-        className="w-full py-3.5 px-4 liquid-glass font-bold text-sm rounded-2xl transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer shadow-md active:scale-[0.98]"
+        className="mt-auto w-full min-h-[44px] py-3 px-4 liquid-glass font-bold text-sm rounded-2xl flex items-center justify-center gap-2 cursor-pointer shadow-md active:scale-[0.98]"
       >
         <span>開始沖煮</span>
         <ChevronRight size={16} />
       </button>
-    </div>
+    </article>
   );
 };
 export default RecipeCard;
