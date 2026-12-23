@@ -61,6 +61,7 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
   // Duplicate name confirmation modal
   const [duplicateRecipeToOverwrite, setDuplicateRecipeToOverwrite] = useState<Recipe | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [stepError, setStepError] = useState<string>('');
 
   // Calculations: Total Water, Total Time, Ratio
   const totalWater = useMemo(() => {
@@ -152,9 +153,10 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
 
   const handleDeleteStep = (id: number) => {
     if (steps.length <= 1) {
-      alert('食譜至少需要保留一個步驟！');
+      setStepError('食譜至少需要保留一個步驟！');
       return;
     }
+    setStepError('');
     setSteps((prev) => prev.filter((s) => s.id !== id));
     if (expandedStepId === id) setExpandedStepId(null);
   };
@@ -193,6 +195,7 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
       };
     }
 
+    setStepError('');
     setSteps((prev) => [...prev, newStep]);
     setExpandedStepId(nextId);
   };
@@ -256,21 +259,24 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
   return (
     <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-main)] pb-36 fade-enter select-none">
       {/* Top Navbar */}
-      <div className="sticky top-0 z-30 bg-[var(--bg-primary)]/95 backdrop-blur-md safe-top border-b border-[var(--border-color)] px-4 pb-3 flex items-center justify-between shadow-xs">
-        <button
-          onClick={onBack}
-          className="w-10 h-10 rounded-full liquid-glass-secondary flex items-center justify-center transition-colors cursor-pointer shrink-0"
-          aria-label="返回"
-        >
-          <ChevronLeft size={22} />
-        </button>
+      <header className="sticky top-0 z-30 bg-[var(--bg-primary)]/92 backdrop-blur-md safe-top border-b border-[var(--border-color)] shadow-xs">
+        <div className="max-w-md md:max-w-xl mx-auto px-4 pb-3 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onBack}
+            className="w-11 h-11 rounded-full liquid-glass-secondary flex items-center justify-center cursor-pointer shrink-0 active:scale-95"
+            aria-label="返回"
+          >
+            <ChevronLeft size={22} />
+          </button>
 
-        <h2 className="text-base font-medium text-[var(--text-main)]">沖煮方式</h2>
+          <h2 className="text-base font-medium text-[var(--text-main)]">沖煮方式</h2>
 
-        <div className="w-10 shrink-0" />
-      </div>
+          <div className="w-11 shrink-0" />
+        </div>
+      </header>
 
-      <div className="max-w-md mx-auto px-5 pt-4 text-left">
+      <div className="max-w-md md:max-w-xl mx-auto px-5 pt-5 text-left">
         {/* Title Input */}
         <div className="mb-4">
           <input
@@ -406,18 +412,20 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
             <div className="flex items-center justify-between mt-2">
               <button
                 type="button"
+                aria-label="減少粉量"
                 onClick={() => setCoffeeAmount((v) => Math.max(5, v - 1))}
-                className="w-8 h-8 rounded-full bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 cursor-pointer"
+                className="w-11 h-11 rounded-full bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
               >
                 -
               </button>
-              <span className="font-serif text-2xl font-bold text-[var(--text-main)]">
+              <span className="font-serif text-2xl font-bold text-[var(--text-main)] tabular-nums">
                 {coffeeAmount} <span className="text-xs font-sans font-normal text-[var(--text-muted)]">g</span>
               </span>
               <button
                 type="button"
+                aria-label="增加粉量"
                 onClick={() => setCoffeeAmount((v) => v + 1)}
-                className="w-8 h-8 rounded-full bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 cursor-pointer"
+                className="w-11 h-11 rounded-full bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
               >
                 +
               </button>
@@ -430,18 +438,20 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
             <div className="flex items-center justify-between mt-2">
               <button
                 type="button"
+                aria-label="降低水溫"
                 onClick={() => setTemperature((v) => Math.max(70, v - 1))}
-                className="w-8 h-8 rounded-full bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 cursor-pointer"
+                className="w-11 h-11 rounded-full bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
               >
                 -
               </button>
-              <span className="font-serif text-2xl font-bold text-[var(--text-main)]">
+              <span className="font-serif text-2xl font-bold text-[var(--text-main)] tabular-nums">
                 {temperature} <span className="text-xs font-sans font-normal text-[var(--text-muted)]">°C</span>
               </span>
               <button
                 type="button"
+                aria-label="提高水溫"
                 onClick={() => setTemperature((v) => Math.min(100, v + 1))}
-                className="w-8 h-8 rounded-full bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 cursor-pointer"
+                className="w-11 h-11 rounded-full bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
               >
                 +
               </button>
@@ -467,18 +477,20 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
             <div className="flex items-center justify-between mt-2">
               <button
                 type="button"
+                aria-label="減少冰塊"
                 onClick={() => setIceAmount((v) => Math.max(0, v - 10))}
-                className="w-8 h-8 rounded-full bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 cursor-pointer"
+                className="w-11 h-11 rounded-full bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
               >
                 -
               </button>
-              <span className="font-serif text-2xl font-bold text-[var(--text-main)]">
+              <span className="font-serif text-2xl font-bold text-[var(--text-main)] tabular-nums">
                 {iceAmount} <span className="text-xs font-sans font-normal text-[var(--text-muted)]">g</span>
               </span>
               <button
                 type="button"
+                aria-label="增加冰塊"
                 onClick={() => setIceAmount((v) => v + 10)}
-                className="w-8 h-8 rounded-full bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 cursor-pointer"
+                className="w-11 h-11 rounded-full bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
               >
                 +
               </button>
@@ -488,9 +500,16 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
 
         {/* Steps List (展開編輯) */}
         <div className="mb-6">
-          <h3 className="text-base font-serif font-bold text-[var(--text-main)] mb-3">
-            步驟
-          </h3>
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-base font-serif font-bold text-[var(--text-main)]">
+              步驟
+            </h3>
+            {stepError && (
+              <span role="alert" className="text-xs text-red-500 font-medium fade-enter">
+                {stepError}
+              </span>
+            )}
+          </div>
 
           <div className="space-y-2 mb-3">
             {steps.map((step, idx) => {
@@ -551,7 +570,7 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
 
                   {/* Expanded Step Editor */}
                   {isExpanded && (
-                    <div className="px-4 pb-4 pt-1 border-t border-[var(--border-color)]/60 bg-[var(--bg-card-sub)]/30 space-y-3.5">
+                    <div className="px-4 pb-4 pt-1 border-t border-[var(--border-color)]/60 bg-[var(--bg-card-sub)]/30 space-y-3.5 fade-enter">
                       {/* Label Input */}
                       <div className="flex items-center justify-between gap-3 pt-2">
                         <span className="text-xs text-[var(--text-muted)] shrink-0">標籤</span>
@@ -559,7 +578,7 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
                           type="text"
                           value={step.title}
                           onChange={(e) => handleStepTitleChange(step.id, e.target.value)}
-                          className="flex-1 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl px-3 py-1.5 text-xs text-[var(--text-main)] focus:outline-none focus:border-[var(--accent-coffee)]"
+                          className="flex-1 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl px-3 py-2 text-xs text-[var(--text-main)] focus:outline-none focus:border-[var(--accent-coffee)]"
                         />
                       </div>
 
@@ -569,18 +588,20 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
                         <div className="flex items-center gap-3">
                           <button
                             type="button"
+                            aria-label="減少步驟水量"
                             onClick={() => handleStepWaterChange(step.id, -10)}
-                            className="w-7 h-7 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 cursor-pointer text-xs"
+                            className="w-11 h-11 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 transition-transform cursor-pointer text-sm"
                           >
                             -
                           </button>
-                          <span className="font-serif text-base font-bold text-[var(--text-main)] w-12 text-center">
+                          <span className="font-serif text-base font-bold text-[var(--text-main)] w-14 text-center tabular-nums">
                             {step.waterAmount} <span className="text-[10px] font-sans font-normal text-[var(--text-muted)]">g</span>
                           </span>
                           <button
                             type="button"
+                            aria-label="增加步驟水量"
                             onClick={() => handleStepWaterChange(step.id, 10)}
-                            className="w-7 h-7 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 cursor-pointer text-xs"
+                            className="w-11 h-11 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 transition-transform cursor-pointer text-sm"
                           >
                             +
                           </button>
@@ -593,18 +614,20 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
                         <div className="flex items-center gap-3">
                           <button
                             type="button"
+                            aria-label="減少步驟時間"
                             onClick={() => handleStepDurationChange(step.id, -5)}
-                            className="w-7 h-7 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 cursor-pointer text-xs"
+                            className="w-11 h-11 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 transition-transform cursor-pointer text-sm"
                           >
                             -
                           </button>
-                          <span className="font-serif text-base font-bold text-[var(--text-main)] w-12 text-center">
+                          <span className="font-serif text-base font-bold text-[var(--text-main)] w-14 text-center tabular-nums">
                             {step.duration} <span className="text-[10px] font-sans font-normal text-[var(--text-muted)]">s</span>
                           </span>
                           <button
                             type="button"
+                            aria-label="增加步驟時間"
                             onClick={() => handleStepDurationChange(step.id, 5)}
-                            className="w-7 h-7 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 cursor-pointer text-xs"
+                            className="w-11 h-11 rounded-full bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-main)] font-bold flex items-center justify-center active:scale-95 transition-transform cursor-pointer text-sm"
                           >
                             +
                           </button>
@@ -618,7 +641,7 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
                             type="button"
                             disabled={idx === 0}
                             onClick={() => handleMoveStep(idx, 'up')}
-                            className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-[11px] text-[var(--text-main)] disabled:opacity-30 cursor-pointer"
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-xs text-[var(--text-main)] disabled:opacity-30 cursor-pointer"
                           >
                             上移
                           </button>
@@ -626,7 +649,7 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
                             type="button"
                             disabled={idx === steps.length - 1}
                             onClick={() => handleMoveStep(idx, 'down')}
-                            className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-[11px] text-[var(--text-main)] disabled:opacity-30 cursor-pointer"
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-xs text-[var(--text-main)] disabled:opacity-30 cursor-pointer"
                           >
                             下移
                           </button>
@@ -635,9 +658,9 @@ export const CustomRecipeCreator: React.FC<CustomRecipeCreatorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteStep(step.id)}
-                          className="text-[11px] text-red-500 hover:text-red-400 flex items-center gap-1 cursor-pointer font-medium px-2 py-1"
+                          className="min-h-[36px] text-xs text-red-500 hover:text-red-400 flex items-center gap-1 cursor-pointer font-medium px-3 py-1.5 rounded-lg hover:bg-red-500/10 transition-colors"
                         >
-                          <Trash2 size={12} />
+                          <Trash2 size={13} />
                           <span>刪除</span>
                         </button>
                       </div>

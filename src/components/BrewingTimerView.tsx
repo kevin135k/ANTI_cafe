@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import type { Recipe, ScaledStep } from '../types/recipe';
 import { sound } from '../utils/sound';
-import { requestWakeLock, releaseWakeLock } from '../utils/wakeLock';
-import confetti from 'canvas-confetti';
+import { useBrewTimer, clearPersistedBrewTimer } from '../hooks/useBrewTimer';
+import { useFloatingPiP } from '../hooks/useFloatingPiP';
+import { FloatingPiPContent } from './FloatingPiPContent';
 import {
   ChevronLeft,
   Volume2,
@@ -12,7 +13,9 @@ import {
   Pause,
   RotateCcw,
   Award,
-  AlertTriangle
+  AlertTriangle,
+  PictureInPicture2,
+  X,
 } from 'lucide-react';
 
 interface BrewingTimerViewProps {
@@ -24,6 +27,16 @@ interface BrewingTimerViewProps {
   onClose: () => void;
 }
 
+const CIRCLE_RADIUS = 120;
+const CIRCLE_CIRCUMFERENCE = 2 * Math.PI * CIRCLE_RADIUS;
+
+function formatTime(totalSecs: number): string {
+  const safe = Math.max(0, Math.floor(totalSecs));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
   recipe,
   coffeeAmount,
@@ -32,177 +45,218 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
   iceAmount,
   onClose,
 }) => {
-  // Current active step index (0-indexed)
-  const [currentStepIndex, setCurrentStepIndex] = useState<number>(0);
-  // Seconds remaining in current step
-  const [stepSecondsLeft, setStepSecondsLeft] = useState<number>(
-    scaledSteps[0]?.duration || 10
-  );
-  // Total elapsed time in seconds across entire brew
-  const [totalElapsedSeconds, setTotalElapsedSeconds] = useState<number>(0);
-  // Is timer actively running
-  const [isRunning, setIsRunning] = useState<boolean>(false);
-  // Audio mute state
-  const [isMuted, setIsMuted] = useState<boolean>(!sound.enabled);
-  // Has finished all steps
-  const [isCompleted, setIsCompleted] = useState<boolean>(false);
-  // Step transition slide animation trigger
-  const [slideKey, setSlideKey] = useState<number>(0);
-  // Exit confirmation modal visibility
+  const [isMuted, setIsMuted] = useState<boolean>(() => !sound.enabled);
   const [showExitConfirm, setShowExitConfirm] = useState<boolean>(false);
 
-  // Total duration of entire recipe
-  const totalBrewSeconds =
-    scaledSteps.reduce((acc, s) => acc + s.duration, 0) || 1;
+  const progressCircleRef = useRef<SVGCircleElement | null>(null);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+
+  const {
+    status,
+    isRunning,
+    isCompleted,
+    currentStepIndex,
+    stepSecondsLeft,
+    totalElapsedSeconds,
+    totalBrewSeconds,
+    slideKey,
+    reset,
+    togglePlayPause,
+    jumpToStep,
+    skipNextStep,
+    getLiveTiming,
+  } = useBrewTimer(recipe.id, scaledSteps);
 
   const currentStep = scaledSteps[currentStepIndex] || scaledSteps[0];
   const nextStep = scaledSteps[currentStepIndex + 1] || null;
 
-  // Wake Lock on mount
+  const nowLabel = useMemo(() => {
+    if (!currentStep) return '';
+    if (
+      currentStep.type === 'wait' ||
+      currentStep.type === 'stir' ||
+      currentStep.type === 'swirl'
+    ) {
+      return currentStep.title;
+    }
+    return `注水至 ${currentStep.accumulatedWater}g`;
+  }, [currentStep]);
+
+  const nextLabel = useMemo(() => {
+    if (!nextStep) return '即將完成 · 享受咖啡香氣';
+    if (nextStep.type === 'wait') {
+      return nextStep.title;
+    }
+    if (nextStep.scaledWater > 0) {
+      return `注水至 ${nextStep.accumulatedWater}g (${nextStep.duration}s)`;
+    }
+    return `${nextStep.title} (${nextStep.duration}s)`;
+  }, [nextStep]);
+
+  const stepDuration = currentStep?.duration || 1;
+  const stepProgressRatio = useMemo(() => {
+    if (isCompleted) return 1;
+    return Math.max(0, Math.min(1, (stepDuration - stepSecondsLeft) / stepDuration));
+  }, [isCompleted, stepDuration, stepSecondsLeft]);
+
+  const overallProgressRatio = useMemo(() => {
+    if (isCompleted) return 1;
+    return Math.max(0, Math.min(1, totalElapsedSeconds / Math.max(1, totalBrewSeconds)));
+  }, [isCompleted, totalBrewSeconds, totalElapsedSeconds]);
+
+  const targetWeight = currentStep ? currentStep.accumulatedWater : 0;
+
+  const pipRenderData = useMemo(
+    () => ({
+      recipeName: recipe.name,
+      status,
+      currentStepIndex,
+      totalSteps: scaledSteps.length,
+      stepSecondsLeft,
+      stepProgressRatio,
+      overallProgressRatio,
+      totalElapsedSeconds,
+      totalBrewSeconds,
+      nowLabel,
+      nextLabel,
+      targetWeight,
+      totalWater: waterAmount,
+    }),
+    [
+      recipe.name,
+      status,
+      currentStepIndex,
+      scaledSteps.length,
+      stepSecondsLeft,
+      stepProgressRatio,
+      overallProgressRatio,
+      totalElapsedSeconds,
+      totalBrewSeconds,
+      nowLabel,
+      nextLabel,
+      targetWeight,
+      waterAmount,
+    ]
+  );
+
+  const {
+    videoRef,
+    isPiPActive,
+    pipPortalContainer,
+    pipNotice,
+    dismissPipNotice,
+    togglePiP,
+    closePiP,
+  } = useFloatingPiP({
+    renderData: pipRenderData,
+    onTogglePlayPause: togglePlayPause,
+  });
+
+  // Smooth 60fps SVG ring & progress bar animation via requestAnimationFrame when visible & running
   useEffect(() => {
-    requestWakeLock();
-    return () => {
-      releaseWakeLock();
+    const applyVisualProgress = () => {
+      const live = getLiveTiming();
+      const sRatio =
+        live.status === 'completed'
+          ? 1
+          : Math.max(
+              0,
+              Math.min(
+                1,
+                (live.stepDurationMs - live.stepRemainingMs) /
+                  Math.max(1, live.stepDurationMs)
+              )
+            );
+      const oRatio =
+        live.status === 'completed'
+          ? 1
+          : Math.max(0, Math.min(1, live.totalElapsedMs / Math.max(1, live.totalBrewMs)));
+
+      if (progressCircleRef.current) {
+        const offset = CIRCLE_CIRCUMFERENCE - sRatio * CIRCLE_CIRCUMFERENCE;
+        progressCircleRef.current.style.strokeDashoffset = `${offset}`;
+      }
+      if (progressBarRef.current) {
+        progressBarRef.current.style.width = `${oRatio * 100}%`;
+      }
     };
-  }, []);
 
-  // Timer loop
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | null = null;
+    applyVisualProgress();
 
-    if (isRunning && !isCompleted) {
-      interval = setInterval(() => {
-        setTotalElapsedSeconds((prev) => prev + 1);
-
-        setStepSecondsLeft((prev) => {
-          // Play beeps for final 3 seconds
-          if (prev <= 4 && prev > 1) {
-            sound.playCountdownBeep(587.33, 0.08);
-          } else if (prev === 1) {
-            sound.playCountdownBeep(880, 0.15);
-          }
-
-          if (prev <= 1) {
-            // Advance to next step
-            if (currentStepIndex < scaledSteps.length - 1) {
-              sound.playStepChime();
-              const nextIndex = currentStepIndex + 1;
-              setCurrentStepIndex(nextIndex);
-              setSlideKey((k) => k + 1); // trigger sliding push animation
-              return scaledSteps[nextIndex].duration;
-            } else {
-              // Brewing completed!
-              setIsRunning(false);
-              setIsCompleted(true);
-              sound.playCompleteSound();
-              confetti({
-                particleCount: 80,
-                spread: 70,
-                origin: { y: 0.6 },
-                colors: ['#d4a373', '#e8cbb0', '#ffffff', '#ffd166'],
-              });
-              return 0;
-            }
-          }
-          return prev - 1;
-        });
-      }, 1000);
+    if (!isRunning || isCompleted) {
+      return;
     }
 
-    return () => {
-      if (interval) clearInterval(interval);
+    let rafId = 0;
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        applyVisualProgress();
+      }
+      rafId = requestAnimationFrame(tick);
     };
-  }, [isRunning, isCompleted, currentStepIndex, scaledSteps]);
+    rafId = requestAnimationFrame(tick);
 
-  // Toggle Mute
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [isRunning, isCompleted, currentStepIndex, getLiveTiming]);
+
   const handleToggleMute = () => {
+    sound.unlock();
     sound.enabled = !sound.enabled;
     setIsMuted(!sound.enabled);
   };
 
-  // Jump to specific step
-  const handleJumpStep = (newIndex: number) => {
-    if (newIndex >= 0 && newIndex < scaledSteps.length) {
-      setCurrentStepIndex(newIndex);
-      setSlideKey((k) => k + 1);
-      setStepSecondsLeft(scaledSteps[newIndex].duration);
-      let elapsed = 0;
-      for (let i = 0; i < newIndex; i++) {
-        elapsed += scaledSteps[i].duration;
-      }
-      setTotalElapsedSeconds(elapsed);
-    }
-  };
-
-  // Reset timer
-  const handleReset = () => {
-    setIsRunning(false);
-    setIsCompleted(false);
-    setCurrentStepIndex(0);
-    setSlideKey(0);
-    setStepSecondsLeft(scaledSteps[0].duration);
-    setTotalElapsedSeconds(0);
-  };
-
-  // Format seconds to mm:ss
-  const formatTime = (totalSecs: number) => {
-    const mins = Math.floor(Math.max(0, totalSecs) / 60);
-    const secs = Math.max(0, totalSecs) % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
-
-  // SVG Circular progress calculation
-  const currentStepDuration = currentStep.duration || 1;
-  const progressRatio = (currentStepDuration - stepSecondsLeft) / currentStepDuration;
-  const radius = 120; // Sized for standard iPhone 6.1" screen
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference - progressRatio * circumference;
-
-  // Video-like overall elapsed percentage
-  const overallProgressPercent = Math.min(
-    100,
-    (totalElapsedSeconds / totalBrewSeconds) * 100
-  );
-
-  // Formatted labels for Now & Next
-  const getNowLabel = () => {
-    if (currentStep.type === 'wait') {
-      return currentStep.title;
-    } else if (currentStep.type === 'stir' || currentStep.type === 'swirl') {
-      return currentStep.title;
-    } else {
-      return `注水至 ${currentStep.accumulatedWater}g`;
-    }
-  };
-
-  const getNextLabel = () => {
-    if (!nextStep) return '即將完成 · 享受咖啡香氣';
-    if (nextStep.type === 'wait') {
-      return nextStep.title;
-    } else if (nextStep.scaledWater > 0) {
-      return `注水至 ${nextStep.accumulatedWater}g (${nextStep.duration}s)`;
-    } else {
-      return `${nextStep.title} (${nextStep.duration}s)`;
-    }
-  };
-
-  // Handle top-left exit click
   const handleExitClick = () => {
-    if (isRunning || totalElapsedSeconds > 0) {
+    if (isRunning || totalElapsedSeconds > 0 || status === 'paused') {
       setShowExitConfirm(true);
     } else {
+      closePiP();
+      clearPersistedBrewTimer();
       onClose();
     }
   };
 
+  const handleConfirmExit = () => {
+    setShowExitConfirm(false);
+    closePiP();
+    clearPersistedBrewTimer();
+    onClose();
+  };
+
+  const handleCompleteClose = () => {
+    closePiP();
+    clearPersistedBrewTimer();
+    onClose();
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-[var(--bg-primary)] text-[var(--text-main)] flex flex-col justify-between overflow-y-auto select-none safe-top safe-bottom">
-      {/* Top Bar with iPhone Status Bar clearance */}
+      {/* Hidden 1x1 DOM-mounted video for Canvas-to-Video PiP (Tiers 2 & 3) */}
+      <video
+        ref={videoRef}
+        muted
+        playsInline
+        autoPlay
+        disablePictureInPicture={false}
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          width: '1px',
+          height: '1px',
+          opacity: 0.001,
+          pointerEvents: 'none',
+          top: 0,
+          left: 0,
+        }}
+      />
+
+      {/* Top Bar */}
       <div className="px-5 pt-2 pb-1 flex items-center justify-between">
-        {/* Back / Exit Button */}
         <button
+          type="button"
           onClick={handleExitClick}
-          className="w-10 h-10 rounded-full liquid-glass-secondary flex items-center justify-center transition-colors cursor-pointer"
+          className="w-11 h-11 rounded-full liquid-glass-secondary flex items-center justify-center transition-colors cursor-pointer"
           aria-label="返回上一頁"
         >
           <ChevronLeft size={22} />
@@ -213,19 +267,59 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
           第 {currentStepIndex + 1} / {scaledSteps.length} 步
         </div>
 
-        {/* Sound Toggle Button */}
-        <button
-          onClick={handleToggleMute}
-          className="w-10 h-10 rounded-full liquid-glass-secondary flex items-center justify-center transition-colors cursor-pointer"
-          aria-label={isMuted ? '開啟聲音' : '靜音'}
-        >
-          {isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-        </button>
+        {/* Right Controls: Floating PiP + Sound Toggle */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={togglePiP}
+            className={`relative w-11 h-11 rounded-full liquid-glass-secondary flex items-center justify-center transition-all cursor-pointer ${
+              isPiPActive
+                ? 'ring-2 ring-[var(--accent-coffee)] text-[var(--accent-coffee)]'
+                : ''
+            }`}
+            aria-label={isPiPActive ? '關閉浮動計時視窗' : '開啟浮動計時視窗 (PiP)'}
+            title={isPiPActive ? '關閉浮動計時視窗' : '開啟浮動計時視窗 (PiP)'}
+          >
+            <PictureInPicture2 size={18} />
+            {isPiPActive && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--accent-coffee)] animate-pulse" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleMute}
+            className="w-11 h-11 rounded-full liquid-glass-secondary flex items-center justify-center transition-colors cursor-pointer"
+            aria-label={isMuted ? '開啟聲音' : '靜音'}
+          >
+            {isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          </button>
+        </div>
       </div>
+
+      {/* Tier 4 Non-blocking Notice Banner */}
+      {pipNotice && (
+        <div className="mx-5 mt-1 px-3.5 py-2.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--accent-coffee)]/40 text-xs text-[var(--text-main)] flex items-start gap-2.5 shadow-md fade-enter">
+          <PictureInPicture2
+            size={16}
+            className="text-[var(--accent-coffee)] shrink-0 mt-0.5"
+          />
+          <p className="flex-1 leading-relaxed text-[var(--text-muted)]">
+            {pipNotice}
+          </p>
+          <button
+            type="button"
+            onClick={dismissPipNotice}
+            className="p-1 text-[var(--text-muted)] hover:text-[var(--text-main)] cursor-pointer shrink-0"
+            aria-label="關閉提示"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Main Center Area */}
       <div className="flex-1 flex flex-col items-center justify-center px-4 py-1">
-        {/* Current Selected Recipe Name above the circular timer */}
         <div className="text-center mb-1">
           <h2 className="text-xl sm:text-2xl font-serif font-bold text-[var(--text-main)] tracking-wide">
             {recipe.name}
@@ -235,76 +329,74 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
         {/* Big Circular Countdown Ring */}
         <div className="relative w-64 h-64 sm:w-72 sm:h-72 flex items-center justify-center my-1">
           <svg className="w-full h-full -rotate-90" viewBox="0 0 280 280">
-            {/* Background Circle */}
             <circle
               cx="140"
               cy="140"
-              r={radius}
+              r={CIRCLE_RADIUS}
               fill="transparent"
               stroke="var(--border-color)"
               strokeWidth="5"
             />
-            {/* Animated Progress Circle */}
             <circle
+              ref={progressCircleRef}
               cx="140"
               cy="140"
-              r={radius}
+              r={CIRCLE_RADIUS}
               fill="transparent"
               stroke="var(--accent-coffee)"
               strokeWidth="5"
-              strokeDasharray={circumference}
-              strokeDashoffset={strokeDashoffset}
+              strokeDasharray={CIRCLE_CIRCUMFERENCE}
+              strokeDashoffset={
+                CIRCLE_CIRCUMFERENCE - stepProgressRatio * CIRCLE_CIRCUMFERENCE
+              }
               strokeLinecap="round"
-              className="transition-all duration-300 ease-linear"
             />
           </svg>
 
-          {/* Large Serif Countdown Numbers inside Circle */}
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
             <span className="text-xs text-[var(--text-muted)] tracking-widest uppercase mb-0.5 font-medium">
               本段倒數
             </span>
-            <span className="font-serif text-6xl sm:text-7xl font-light text-[var(--text-main)] tracking-tight leading-none my-1">
+            <span className="font-serif tabular-nums text-6xl sm:text-7xl font-light text-[var(--text-main)] tracking-tight leading-none my-1">
               {formatTime(stepSecondsLeft)}
             </span>
-            <span className="text-xs text-[var(--text-muted)] tracking-wider mt-1 font-mono">
+            <span className="text-xs text-[var(--text-muted)] tracking-wider mt-1 font-mono tabular-nums">
               {formatTime(totalElapsedSeconds)} / {formatTime(totalBrewSeconds)}
             </span>
           </div>
         </div>
 
-        {/* Dynamic Now & Next Push-Transition Area (圓圈下方) */}
+        {/* Dynamic Now & Next Push-Transition Area */}
         <div className="w-full max-w-xs text-center my-1.5 min-h-[66px] flex flex-col justify-center overflow-hidden">
-          {/* Keyed container for push-up transition */}
           <div key={slideKey} className="step-slide-in flex flex-col items-center">
-            {/* Line 1: Bold theme color "Now: <當前操作提示>" */}
             <div className="text-base sm:text-lg font-bold text-[var(--accent-coffee)] tracking-wide flex items-center justify-center gap-1.5">
               <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-[var(--accent-coffee)]/15 text-[var(--accent-coffee)] font-bold">
                 NOW
               </span>
-              <span>{getNowLabel()}</span>
+              <span>{nowLabel}</span>
             </div>
 
-            {/* Line 2: Subtle gray "Next: <下一步提示>" */}
             <div className="text-xs sm:text-sm text-[var(--text-muted)] tracking-normal mt-1 flex items-center justify-center gap-1.5">
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-card-sub)] border border-[var(--border-color)] text-[var(--text-muted)]">
                 NEXT
               </span>
-              <span className="truncate max-w-[240px]">{getNextLabel()}</span>
+              <span className="truncate max-w-[240px]">{nextLabel}</span>
             </div>
           </div>
         </div>
 
-        {/* Line 3: Target Weight on Scale (秤上應為) */}
+        {/* Target Weight on Scale */}
         <div className="text-center my-1 py-1 px-4 rounded-2xl bg-[var(--bg-card-sub)] border border-[var(--border-color)] inline-flex flex-col items-center shadow-xs">
           <span className="text-[11px] text-[var(--text-muted)] tracking-wider font-medium">
             秤上應為
           </span>
-          <div className="flex items-baseline justify-center gap-1 font-serif">
+          <div className="flex items-baseline justify-center gap-1 font-serif tabular-nums">
             <span className="text-3xl sm:text-4xl font-bold text-[var(--text-main)]">
               {currentStep.accumulatedWater}
             </span>
-            <span className="text-base text-[var(--accent-coffee)] font-sans font-medium mr-1.5">g</span>
+            <span className="text-base text-[var(--accent-coffee)] font-sans font-medium mr-1.5">
+              g
+            </span>
             <span className="text-sm text-[var(--text-muted)] opacity-60">/</span>
             <span className="text-sm text-[var(--text-muted)] ml-1.5 font-medium">
               {waterAmount} g
@@ -317,10 +409,8 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
       <div className="px-6 pb-2">
         <div className="relative w-full h-2.5 mb-2 bg-[var(--bg-card-sub)] border border-[var(--border-color)] rounded-full overflow-hidden shadow-inner">
           <div
-            style={{
-              width: `${overallProgressPercent}%`,
-              transition: isRunning ? 'width 1s linear' : 'width 0.3s ease-out',
-            }}
+            ref={progressBarRef}
+            style={{ width: `${overallProgressRatio * 100}%` }}
             className="h-full rounded-full bg-[var(--accent-coffee)]"
           />
           <div className="absolute inset-0 flex justify-between pointer-events-none">
@@ -340,11 +430,11 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-xs text-[var(--text-muted)] font-mono px-0.5">
-          <span className="text-[var(--accent-coffee)] font-sans font-medium">
+        <div className="flex items-center justify-between text-xs text-[var(--text-muted)] font-mono tabular-nums px-0.5">
+          <span className="text-[var(--accent-coffee)] font-sans font-medium truncate mr-2">
             步驟 {currentStepIndex + 1}: {currentStep.title}
           </span>
-          <span>
+          <span className="shrink-0">
             {formatTime(totalElapsedSeconds)} / {formatTime(totalBrewSeconds)}
           </span>
         </div>
@@ -352,9 +442,9 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
 
       {/* Bottom Controls */}
       <div className="px-8 pb-4 pt-1 flex items-center justify-center gap-7">
-        {/* Previous Step Button */}
         <button
-          onClick={() => handleJumpStep(currentStepIndex - 1)}
+          type="button"
+          onClick={() => jumpToStep(currentStepIndex - 1)}
           disabled={currentStepIndex === 0}
           className={`w-13 h-13 rounded-full liquid-glass-secondary flex items-center justify-center transition-all ${
             currentStepIndex === 0
@@ -366,17 +456,11 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
           <ChevronLeft size={24} />
         </button>
 
-        {/* Center Main Play / Pause Glowing Button (Liquid Glass) */}
         <button
-          onClick={() => {
-            if (isCompleted) {
-              handleReset();
-            } else {
-              setIsRunning(!isRunning);
-            }
-          }}
+          type="button"
+          onClick={togglePlayPause}
           className="w-18 h-18 rounded-full liquid-glass flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer shadow-lg"
-          aria-label={isRunning ? '暫停' : '開始'}
+          aria-label={isCompleted ? '重新開始' : isRunning ? '暫停' : '開始'}
         >
           {isCompleted ? (
             <RotateCcw size={28} />
@@ -387,9 +471,9 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
           )}
         </button>
 
-        {/* Next Step Button */}
         <button
-          onClick={() => handleJumpStep(currentStepIndex + 1)}
+          type="button"
+          onClick={() => jumpToStep(currentStepIndex + 1)}
           disabled={currentStepIndex === scaledSteps.length - 1}
           className={`w-13 h-13 rounded-full liquid-glass-secondary flex items-center justify-center transition-all ${
             currentStepIndex === scaledSteps.length - 1
@@ -404,7 +488,29 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
         </button>
       </div>
 
-      {/* Exit Confirmation Modal (When timer is running or active) */}
+      {/* Tier 1: Document Picture-in-Picture React Portal */}
+      {pipPortalContainer &&
+        createPortal(
+          <FloatingPiPContent
+            recipeName={recipe.name}
+            status={status}
+            currentStepIndex={currentStepIndex}
+            totalSteps={scaledSteps.length}
+            stepSecondsLeft={stepSecondsLeft}
+            totalElapsedSeconds={totalElapsedSeconds}
+            totalBrewSeconds={totalBrewSeconds}
+            nowLabel={nowLabel}
+            nextLabel={nextLabel}
+            targetWeight={currentStep.accumulatedWater}
+            totalWater={waterAmount}
+            onTogglePlayPause={togglePlayPause}
+            onSkipNext={skipNextStep}
+            onReset={reset}
+          />,
+          pipPortalContainer
+        )}
+
+      {/* Exit Confirmation Modal */}
       {showExitConfirm &&
         createPortal(
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-5 fade-enter">
@@ -430,10 +536,7 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowExitConfirm(false);
-                    onClose();
-                  }}
+                  onClick={handleConfirmExit}
                   className="flex-1 py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs transition-colors cursor-pointer shadow-md"
                 >
                   確定退出
@@ -462,17 +565,22 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
             <div className="w-full max-w-xs bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-4 mb-5 text-left space-y-2 text-xs sm:text-sm">
               <div className="flex justify-between text-[var(--text-muted)]">
                 <span>使用配方</span>
-                <span className="text-[var(--text-main)] font-medium">{recipe.name}</span>
+                <span className="text-[var(--text-main)] font-medium">
+                  {recipe.name}
+                </span>
               </div>
               <div className="flex justify-between text-[var(--text-muted)]">
                 <span>粉水參數</span>
                 <span className="text-[var(--accent-coffee)] font-medium font-mono">
-                  {coffeeAmount}g / {iceAmount && iceAmount > 0 ? `熱水 ${waterAmount}g + 冰塊 ${iceAmount}g` : `${waterAmount}g`}
+                  {coffeeAmount}g /{' '}
+                  {iceAmount && iceAmount > 0
+                    ? `熱水 ${waterAmount}g + 冰塊 ${iceAmount}g`
+                    : `${waterAmount}g`}
                 </span>
               </div>
               <div className="flex justify-between text-[var(--text-muted)]">
                 <span>總沖煮時間</span>
-                <span className="text-[var(--text-main)] font-medium font-mono">
+                <span className="text-[var(--text-main)] font-medium font-mono tabular-nums">
                   {formatTime(totalElapsedSeconds)}
                 </span>
               </div>
@@ -480,13 +588,15 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
 
             <div className="flex flex-col gap-3 w-full max-w-xs">
               <button
-                onClick={handleReset}
+                type="button"
+                onClick={reset}
                 className="w-full py-3.5 liquid-glass-secondary font-medium text-sm rounded-2xl transition-colors cursor-pointer"
               >
                 再次沖煮
               </button>
               <button
-                onClick={onClose}
+                type="button"
+                onClick={handleCompleteClose}
                 className="w-full py-3.5 liquid-glass font-bold text-sm rounded-2xl shadow-lg cursor-pointer"
               >
                 完成並返回模板庫
@@ -498,4 +608,5 @@ export const BrewingTimerView: React.FC<BrewingTimerViewProps> = ({
     </div>
   );
 };
+
 export default BrewingTimerView;
